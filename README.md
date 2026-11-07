@@ -1,7 +1,5 @@
 # STL Drone Design — 임무 기반 드론 부품 구성 설계·검증
 
-[한국어](#한국어) · [English](#english)
-
 ---
 
 ## 한국어
