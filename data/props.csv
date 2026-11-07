@@ -1,0 +1,5 @@
+prop,diameter_in,pitch_in,mass_g_each,thrust_limit_kg,status,source
+P15x5,15,5.0,21.0,6.0,real,https://store.tmotor.com/goods.php?id=381
+P16x5.4,16,5.4,25.0,7.0,real,https://store.tmotor.com/product/polish-carbon-fiber-16x5_4-prop.html
+P17x5.8,17,5.8,26.5,7.5,real,https://store.tmotor.com/product/polish-carbon-fiber-17x5_8-prop.html
+P18x6.1,18,6.1,31.5,8.2,real,https://www.ligpower.com/product/18x6-1-polish-carbon-fiber-propeller.html

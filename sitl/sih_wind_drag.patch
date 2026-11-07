@@ -1,0 +1,114 @@
+diff --git a/src/modules/simulation/simulator_sih/sih.cpp b/src/modules/simulation/simulator_sih/sih.cpp
+index 1fa0765..61a3147 100644
+--- a/src/modules/simulation/simulator_sih/sih.cpp
++++ b/src/modules/simulation/simulator_sih/sih.cpp
+@@ -241,6 +241,10 @@ void Sih::parameters_updated()
+ 	_L_PITCH = _sih_l_pitch.get();
+ 	_KDV = _sih_kdv.get();
+ 	_KDW = _sih_kdw.get();
++	_CDA = _sih_cda.get();
++	_CDA_T = _sih_cda_t.get();
++	_DRAG_J = _sih_drag_j.get();
++	_wind_I = Vector3f(_sih_wind_n.get(), _sih_wind_e.get(), 0.0f);
+ 	_H0 = _sih_h0.get();
+ 
+ 	_LAT0 = (double)_sih_lat0.get() * 1.0e-7;
+@@ -304,7 +308,10 @@ void Sih::generate_force_and_torques()
+ 		_Mt_B = Vector3f(_L_ROLL * _T_MAX * (-_u[0] + _u[1] + _u[2] - _u[3]),
+ 				 _L_PITCH * _T_MAX * (+_u[0] - _u[1] + _u[2] - _u[3]),
+ 				 _Q_MAX * (+_u[0] + _u[1] - _u[2] - _u[3]));
+-		_Fa_I = -_KDV * _v_I;   // first order drag to slow down the aircraft
++		const Vector3f v_air = _v_I - _wind_I;  // air-relative velocity
++		const float ct = fminf(1.0f, fabsf(_C_IB(2, 2)));                     // cos(tilt) of the body z axis
++		const float A = _CDA * ct + _CDA_T * sqrtf(fmaxf(0.0f, 1.0f - ct * ct));  // A(theta) = Af cos + At sin (X500 fit)
++		_Fa_I = -_KDV * _v_I - 0.5f * 1.225f * A * (v_air.norm() + _DRAG_J) * v_air;   // F = 1/2 rho A (v^2 + j v) along air velocity
+ 		_Ma_B = -_KDW * _w_B;   // first order angular damper
+ 
+ 	} else if (_vehicle == VehicleType::FW) {
+diff --git a/src/modules/simulation/simulator_sih/sih.hpp b/src/modules/simulation/simulator_sih/sih.hpp
+index a422797..90235a5 100644
+--- a/src/modules/simulation/simulator_sih/sih.hpp
++++ b/src/modules/simulation/simulator_sih/sih.hpp
+@@ -249,6 +249,7 @@ private:
+ 
+ 	// parameters
+ 	float _MASS, _T_MAX, _Q_MAX, _L_ROLL, _L_PITCH, _KDV, _KDW, _H0, _T_TAU;
++	float _CDA{0.f}; float _CDA_T{0.f}; float _DRAG_J{0.f}; matrix::Vector3f _wind_I{};  // quadratic drag area [m^2] and constant wind (NED) [m/s]
+ 	double _LAT0, _LON0, _COS_LAT0;
+ 	matrix::Vector3f _W_I;  // weight of the vehicle in inertial frame [N]
+ 	matrix::Matrix3f _I;    // vehicle inertia matrix
+@@ -268,6 +269,11 @@ private:
+ 		(ParamFloat<px4::params::SIH_IXZ>) _sih_ixz,
+ 		(ParamFloat<px4::params::SIH_IYZ>) _sih_iyz,
+ 		(ParamFloat<px4::params::SIH_T_MAX>) _sih_t_max,
++		(ParamFloat<px4::params::SIH_CDA>) _sih_cda,
++		(ParamFloat<px4::params::SIH_CDA_T>) _sih_cda_t,
++		(ParamFloat<px4::params::SIH_DRAG_J>) _sih_drag_j,
++		(ParamFloat<px4::params::SIH_WIND_N>) _sih_wind_n,
++		(ParamFloat<px4::params::SIH_WIND_E>) _sih_wind_e,
+ 		(ParamFloat<px4::params::SIH_Q_MAX>) _sih_q_max,
+ 		(ParamFloat<px4::params::SIH_L_ROLL>) _sih_l_roll,
+ 		(ParamFloat<px4::params::SIH_L_PITCH>) _sih_l_pitch,
+diff --git a/src/modules/simulation/simulator_sih/sih_params.c b/src/modules/simulation/simulator_sih/sih_params.c
+index 60dd336..9bf3512 100644
+--- a/src/modules/simulation/simulator_sih/sih_params.c
++++ b/src/modules/simulation/simulator_sih/sih_params.c
+@@ -231,6 +231,58 @@ PARAM_DEFINE_FLOAT(SIH_KDV, 1.0f);
+  */
+ PARAM_DEFINE_FLOAT(SIH_KDW, 0.025f);
+ 
++/**
++ * Quadratic drag area (Cd*A) for multicopter
++ *
++ * F = -0.5 rho CdA |v_air| v_air, with v_air = v - wind (added for mission validation)
++ *
++ * @unit m^2
++ * @min 0.0
++ * @decimal 4
++ * @group Simulation In Hardware
++ */
++PARAM_DEFINE_FLOAT(SIH_CDA, 0.0f);
++
++/**
++ * Quadratic drag area at 90 deg tilt (top area)
++ *
++ * Effective area A(theta) = SIH_CDA cos(theta) + SIH_CDA_T sin(theta), theta = body tilt.
++ *
++ * @unit m^2
++ * @min 0.0
++ * @decimal 4
++ * @group Simulation In Hardware
++ */
++PARAM_DEFINE_FLOAT(SIH_CDA_T, 0.0f);
++
++/**
++ * Linear drag velocity term j: F = 1/2 rho CdA (|v_air| + j) v_air
++ *
++ * @unit m/s
++ * @min 0.0
++ * @decimal 2
++ * @group Simulation In Hardware
++ */
++PARAM_DEFINE_FLOAT(SIH_DRAG_J, 0.0f);
++
++/**
++ * Constant wind, north component
++ *
++ * @unit m/s
++ * @decimal 2
++ * @group Simulation In Hardware
++ */
++PARAM_DEFINE_FLOAT(SIH_WIND_N, 0.0f);
++
++/**
++ * Constant wind, east component
++ *
++ * @unit m/s
++ * @decimal 2
++ * @group Simulation In Hardware
++ */
++PARAM_DEFINE_FLOAT(SIH_WIND_E, 0.0f);
++
+ /**
+  * Initial geodetic latitude
+  *

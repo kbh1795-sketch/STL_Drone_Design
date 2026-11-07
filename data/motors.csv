@@ -1,0 +1,7 @@
+motor,mass_g,max_current_A_180s,max_power_W_180s,tested_props,status,source
+MN4014_KV330,171,25,750,P15x5|P16x5.4|P17x5.8,real,https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html
+MN4014_KV400,171,30,900,P15x5|P16x5.4|P17x5.8,real,https://store.tmotor.com/product/mn4014-kv330-motor-navigator-type.html
+MN4012_KV340,155,22,660,P15x5|P16x5.4,real,https://store.tmotor.com/goods.php?id=345
+MN4012_KV400,155,25,750,P15x5,real,https://store.tmotor.com/goods.php?id=345
+MN5008_KV340,135,35,760,P17x5.8|P18x6.1,real,https://store.tmotor.com/goods.php?id=1000
+MN5008_KV400,132,35,800,P15x5|P16x5.4|P17x5.8,real,https://store.tmotor.com/goods.php?id=1000

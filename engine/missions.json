@@ -1,0 +1,109 @@
+{
+ "_comment": "Single source of truth for both engines (Python reference + JS app). Units: m, s, g, W, Wh. Rationale for every value: docs/DECISIONS.md",
+ "common": {
+  "radius_m": 50.0,
+  "soc_reserve": 0.2,
+  "min_thrust_to_weight": 2.0,
+  "frame_ref_diag_mm": 650,
+  "prop_clearance_factor": 1.556,
+  "fixed_masses": [
+   "flight_controller",
+   "gnss",
+   "esc_x4",
+   "power_wiring",
+   "datalink"
+  ],
+  "uncertainty": {
+   "capacity_factor": [
+    0.9,
+    1.0
+   ],
+   "wind_speed_mps": [
+    0.0,
+    8.0
+   ],
+   "wind_dir_rad": [
+    0.0,
+    6.283185307179586
+   ],
+   "power_factor": [
+    1.0,
+    1.15
+   ]
+  },
+  "cmd_speed_mps": 12.0,
+  "schedule_margin": 0.1,
+  "tilt_max_deg": 45.0,
+  "rho": 1.225,
+  "drag": {
+   "A_f_ref": 0.01492,
+   "A_t_ref": 0.01368,
+   "j_mps": 19.43,
+   "ref_diag_mm": 500
+  },
+  "flight_control_overhead": 0.05
+ },
+ "missions": {
+  "recon": {
+   "name_ko": "정찰",
+   "name_en": "Reconnaissance",
+   "summary_ko": "5 km 전방 목표에 지령 20 m/s로 급파해 5분 감시 후 복귀",
+   "payload": [
+    "eoir_gimbal"
+   ],
+   "drop_at_target": [],
+   "target_m": [
+    5000,
+    0
+   ],
+   "hold_s": 300,
+   "hold_mode": "relative",
+   "spec_pattern": "reach-hold-return",
+   "flight": {
+    "cmd_speed_mps": 20.0,
+    "tilt_max_deg": 35.0
+   },
+   "flight_note": "시간이 촉박한 정찰: PX4 MPC_XY_CRUISE 허용 상한 20 m/s로 급파. 영상 탑재체를 단 기체는 자세를 보수적으로 제한(ArduCopter ANGLE_MAX 기본 30°와 PX4 MPC_TILTMAX_AIR 기본 45° 사이의 35°)."
+  },
+  "transport": {
+   "name_ko": "수송",
+   "name_en": "Transport",
+   "summary_ko": "1 kg 화물을 5 km 지점에 투하(60초 정지) 후 복귀",
+   "payload": [
+    "cargo",
+    "release_mech"
+   ],
+   "drop_at_target": [
+    "cargo"
+   ],
+   "target_m": [
+    5000,
+    0
+   ],
+   "hold_s": 60,
+   "hold_mode": "relative",
+   "spec_pattern": "reach-hold-return"
+  },
+  "relay": {
+   "name_ko": "통신중계",
+   "name_en": "Communications relay",
+   "summary_ko": "기지-전방부대(6 km) 중간 상공에서 정해진 20분 동안 양쪽 통신거리 유지 후 복귀",
+   "payload": [
+    "relay_radio"
+   ],
+   "drop_at_target": [],
+   "target_m": [
+    3000,
+    0
+   ],
+   "forward_unit_m": [
+    6000,
+    0
+   ],
+   "link_range_m": 3500,
+   "hold_s": 1200,
+   "hold_mode": "absolute",
+   "spec_pattern": "service-window"
+  }
+ }
+}

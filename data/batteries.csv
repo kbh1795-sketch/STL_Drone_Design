@@ -1,0 +1,14 @@
+battery,chemistry,capacity_mAh,nominal_V,energy_Wh,mass_g,dims_mm,status,note,source
+LiPo_6S_4500,LiPo,4500,22.2,99.9,650,138x42.5x52,real,Tattu TAA45006S25X6,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_6000,LiPo,6000,22.2,133.2,885,148x45x59,real,Tattu TAA60006S35X6,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_7000,LiPo,7000,22.2,155.4,870,138x42x65,real,Tattu TAA70006S25X9,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_8000,LiPo,8000,22.2,177.6,1140,172x66x48,real,Tattu TARBAS08K0625X,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_9000,LiPo,9000,22.2,199.8,1173,208x73x37,real,Tattu TAA90006S25E5,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_10000,LiPo,10000,22.2,222.0,1360,177x66x58,real,Tattu TAA100006S30AX,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_12000,LiPo,12000,22.2,266.4,1532,192x72x54,real,Tattu TAA120006S30E,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_16000,LiPo,16000,22.2,355.2,1974,190x76x65,real,Tattu TAA160006S30X,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_22000,LiPo,22000,22.2,488.4,2460,206x91x61,real,Tattu TAA22000BS30X,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_28000,LiPo,28000,22.2,621.6,3413,205x121x67,real,Tattu TAA28K6S25ASX,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiPo_6S_30000,LiPo,30000,22.2,666.0,3494,216x125x61,real,Tattu TARBAS30K0625X,https://www.grepow.com/uav-battery/tattu-6s-lipo-drone-battery.html
+LiIon_6S2P_8400_P42A,Li-ion,8400,21.6,181.4,928,160x78x48,real,SBB 6S2P Molicel P42A,https://maxterdrone.com/en/batteries/2546-sbb-6s2p-8400mah-li-ion-fpv-battery-molicel-p42a-21700.html
+LiIon_6S3P_12600_P42A,Li-ion,12600,21.6,272.2,1327,160x117x48,synthesized,18 cells x 66.5 g + pack overhead 130 g (6S2P pack 928 g minus 12 cells); dims = 6S2P widened by 1.5x,https://uavgarage.com/product/6s-2p-li-ion-battery-pack

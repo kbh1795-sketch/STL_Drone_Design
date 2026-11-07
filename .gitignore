@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec.bak
+selftest.png
+# PX4 flight logs are ~240 MB each; keep them out of git
+figures/px4_logs/
+node_modules/

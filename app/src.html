@@ -1,0 +1,738 @@
+<title>임무형 드론 설계 검증기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* Layout: flight-planning console — 3D mission map is the hero, ranked configurations beside it,
+   specification + battery trace + airframe model underneath. Paper-chart neutrals, one route-blue accent. */
+:root {
+  --paper: #eef2f4;
+  --panel: #ffffff;
+  --ink: #13212b;
+  --muted: #5a6b77;
+  --line: #d3dce2;
+  --grid: #dbe3e8;
+  --accent: #0d68a6;
+  --accent-soft: #d8e8f4;
+  --pass: #1d8656;
+  --warn: #a8700f;
+  --fail: #c0402b;
+  --map: #f6f8f9;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", "Malgun Gothic", sans-serif;
+  --font-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r: 6px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #0e151a; --panel: #141e25; --ink: #e3ebf0; --muted: #93a4b0; --line: #26343e; --grid: #22303a;
+  --accent: #5aaee6; --accent-soft: #17344a; --pass: #3db07c; --warn: #dca23f; --fail: #e8694f; --map: #111a20; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --paper: #0e151a; --panel: #141e25; --ink: #e3ebf0; --muted: #93a4b0; --line: #26343e; --grid: #22303a;
+  --accent: #5aaee6; --accent-soft: #17344a; --pass: #3db07c; --warn: #dca23f; --fail: #e8694f; --map: #111a20; color-scheme: dark; }
+
+html, body { height: auto; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 40px; }
+.wrap { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; text-wrap: balance; letter-spacing: .01em; }
+h1 { font-size: 22px; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.mono { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; }
+header.top p { margin: 0; color: var(--muted); max-width: 70ch; }
+
+/* mission selector */
+.missions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mcard { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px;
+  display: grid; gap: 4px; transition: border-color .15s; }
+.mcard:hover { border-color: var(--accent); }
+.mcard[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.mcard .nm { font-family: var(--font-display); font-weight: 700; font-size: 18px; display: flex; gap: 8px; align-items: baseline; }
+.mcard .nm small { font-weight: 500; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.mcard .sm { color: var(--muted); font-size: 13px; }
+.mcard .drv { font-size: 12px; font-family: var(--font-data); color: var(--accent); }
+
+/* main grid */
+.grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+
+/* map */
+.mapbox { position: relative; height: 460px; border-radius: 4px; overflow: hidden; background: var(--map); border: 1px solid var(--line); }
+.mapbox canvas { display: block; width: 100%; height: 100%; }
+.lbl { position: absolute; transform: translate(-50%, -100%); font-size: 12px; font-family: var(--font-display); font-weight: 600;
+  color: var(--ink); background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 1px 6px; border-radius: 3px; pointer-events: none; white-space: nowrap; }
+.hud { position: absolute; left: 10px; top: 10px; display: grid; gap: 2px; font-size: 12px; background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; min-width: 190px; }
+.hud b { font-family: var(--font-display); font-size: 13px; }
+.legend { position: absolute; right: 10px; bottom: 10px; font-size: 11px; color: var(--muted); background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; max-width: 260px; }
+.legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 5px; }
+.timeline { display: flex; align-items: center; gap: 10px; }
+.timeline input[type=range] { flex: 1; accent-color: var(--accent); min-width: 0; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 5px 10px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--panel); border-color: var(--accent); font-weight: 600; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; background: transparent; padding: 4px 10px; font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* ranking */
+.status { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+.bar { height: 4px; background: var(--grid); border-radius: 2px; overflow: hidden; flex: 1; }
+.bar > span { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow-y: auto; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); text-align: left; width: 100%; }
+.row:hover { border-color: var(--accent); }
+.row[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.row .cfg { font-family: var(--font-display); font-weight: 600; font-size: 14px; }
+.row .meta { font-size: 12px; color: var(--muted); font-family: var(--font-data); }
+.row .p { font-family: var(--font-data); font-size: 16px; font-weight: 500; text-align: right; }
+.ci { grid-column: 1 / -1; position: relative; height: 6px; background: var(--grid); border-radius: 3px; }
+.ci .rng { position: absolute; top: 0; bottom: 0; border-radius: 3px; opacity: .35; }
+.ci .pt { position: absolute; top: -2px; width: 2px; height: 10px; }
+.chip { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; font-family: var(--font-display); font-weight: 600; letter-spacing: .02em; }
+.ok { color: var(--pass); } .mid { color: var(--warn); } .bad { color: var(--fail); }
+details.out { font-size: 12px; color: var(--muted); }
+details.out summary { cursor: pointer; }
+details.out ul { margin: 6px 0 0; padding-left: 18px; max-height: 160px; overflow: auto; }
+
+/* lower */
+.lower { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .8fr); gap: 14px; align-items: start; }
+.formula { font-family: var(--font-data); font-size: 13px; line-height: 1.9; background: var(--map); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; overflow-wrap: anywhere; }
+.clauses { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.clause { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: baseline; border-top: 1px solid var(--line); padding-top: 8px; }
+.clause .nm { font-family: var(--font-display); font-weight: 700; font-size: 14px; min-width: 64px; }
+.clause .ex { font-size: 13px; }
+.clause .fx { grid-column: 2 / 4; font-family: var(--font-data); font-size: 12px; color: var(--muted); overflow-x: auto; white-space: nowrap; }
+.clause .pv { font-family: var(--font-data); text-align: right; }
+.clause .rv { grid-column: 2 / 4; font-size: 12px; }
+canvas.chart { width: 100%; height: 240px; display: block; }
+.model { height: 240px; position: relative; border-radius: 4px; background: var(--map); border: 1px solid var(--line); overflow: hidden; }
+.model canvas { width: 100%; height: 100%; display: block; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12px; margin: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-family: var(--font-data); text-align: right; }
+
+/* params */
+details.params { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; }
+details.params summary { cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 15px; }
+.form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 14px; margin-top: 10px; }
+.form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.form input { border: 1px solid var(--line); background: var(--map); border-radius: 4px; padding: 5px 8px; font-family: var(--font-data); color: var(--ink); }
+.form .note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.formerr { color: var(--fail); font-size: 12px; }
+.actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.footnote { font-size: 12px; color: var(--muted); max-width: 110ch; }
+table.sitl { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.sitl th, table.sitl td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+table.sitl th { color: var(--muted); font-weight: 500; font-family: var(--font-display); }
+table.sitl td:first-child, table.sitl th:first-child, table.sitl td:nth-child(2), table.sitl th:nth-child(2) { text-align: left; }
+table.sitl tr.cur td { background: var(--accent-soft); }
+
+@media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } .lower { grid-template-columns: minmax(0, 1fr); } .rank { max-height: 420px; } }
+@media (max-width: 640px) { .missions { grid-template-columns: minmax(0, 1fr); } .mapbox { height: 380px; } .hud { min-width: 0; font-size: 11px; padding: 6px 8px; } .hud .cond { display: none; } .legend { display: none; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>임무형 드론 설계 검증기</h1>
+    <p>임무를 고르면 부품 조합마다 STL 요구사항을 만족할 확률을 통계적 모델 검사(SMC)로 계산합니다. 조합을 고르면 대표 비행을 3D로 재생합니다.</p>
+  </header>
+
+  <nav class="missions" id="missions" aria-label="임무 선택"></nav>
+
+  <details class="params" id="params">
+    <summary>임무 조건과 불확실성 범위</summary>
+    <div class="form" id="form"></div>
+    <div class="actions" style="margin-top:10px">
+      <button class="btn primary" id="run">검증 실행</button>
+      <span class="seg" role="group" aria-label="검증 정밀도">
+        <button id="prec-fast" aria-pressed="true">빠른 검증 (±0.05)</button>
+        <button id="prec-full" aria-pressed="false">정밀 검증 (±0.02)</button>
+      </span>
+      <button class="btn" id="reset">기본값으로</button>
+      <span class="formerr" id="formerr"></span>
+    </div>
+  </details>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-h">
+        <h2>임무 지도</h2>
+        <span class="seg" role="group" aria-label="재생할 비행">
+          <button data-run="median" aria-pressed="true">중앙값 비행</button>
+          <button data-run="p05" aria-pressed="false">하위 5% 비행</button>
+          <button data-run="worst" aria-pressed="false">최악 비행</button>
+        </span>
+      </div>
+      <div class="mapbox" id="mapbox">
+        <canvas id="map"></canvas>
+        <div id="labels"></div>
+        <div class="hud" id="hud"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="timeline">
+        <button class="btn" id="play" aria-label="재생">재생</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="비행 시간">
+        <span class="mono" id="tlabel">0.0분</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-h"><h2>부품 조합 순위</h2><span class="status"><span id="stat">대기</span></span></div>
+      <div class="status"><div class="bar"><span id="prog"></span></div></div>
+      <ul class="rank" id="rank"></ul>
+      <details class="out" id="out"><summary>사전 검사에서 제외된 조합</summary><ul id="outlist"></ul></details>
+    </section>
+  </div>
+
+  <div class="lower">
+    <section class="panel">
+      <div class="panel-h"><h2>STL 요구사항</h2><span class="muted" style="font-size:12px">시간 단위: 분</span></div>
+      <div class="formula" id="formula"></div>
+      <ul class="clauses" id="clauses"></ul>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><h2>배터리 잔량 (SoC)</h2><span class="muted" style="font-size:12px" id="chartnote"></span></div>
+      <canvas class="chart" id="chart"></canvas>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><h2>기체 형상</h2><span class="muted mono" style="font-size:12px" id="modelnote"></span></div>
+      <div class="model" id="modelbox"><canvas id="model"></canvas></div>
+      <dl class="kv" id="kv"></dl>
+    </section>
+  </div>
+
+  <section class="panel" id="sitlpanel">
+    <div class="panel-h"><h2>PX4 SITL 검증</h2><span class="muted" style="font-size:12px" id="sitlnote"></span></div>
+    <p class="muted" style="margin:0;font-size:13px;max-width:100ch">실제 PX4 비행 소프트웨어(v1.15.4)가 같은 기체 질량·추력·항력·바람으로 임무를 비행합니다. 모터 명령을 같은 제조사 시험표로 전력에 환산해 STL 여유도를 다시 계산하고, 모델과 비교합니다.</p>
+    <div style="overflow-x:auto"><table class="sitl" id="sitltab"></table></div>
+    <p class="muted" style="margin:0;font-size:13px" id="sitlmc"></p>
+  </section>
+
+  <p class="footnote" id="foot"></p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script id="engine-src">
+/*__ENGINE__*/
+</script>
+<script>
+const DATA = /*__DATA__*/;
+</script>
+<script>
+"use strict";
+const ME = window.MissionEngine;
+const $ = s => document.querySelector(s);
+const DEF = JSON.parse(JSON.stringify(DATA.missions));
+let MS = JSON.parse(JSON.stringify(DEF));           // editable copy
+let CAT = JSON.parse(JSON.stringify(DATA.catalog));
+let mk = "recon", prec = "fast";
+const PREC = { fast: { eps: 0.05, delta: 0.05 }, full: { eps: 0.02, delta: 0.05 } };
+const DT = 2.0;
+const STREAM_BASE = 20261104;
+const MKEYS = Object.keys(DEF.missions);
+const DRIVER = { recon: "핵심: 도착 기한 · 맞바람 돌파", transport: "핵심: 중량 변화 · 추력 여유", relay: "핵심: 정해진 시간창 유지" };
+const HOLDNAME = { recon: "감시 유지", transport: "투하 정지", relay: "중계 서비스" };
+const PRED_KO = { at_target: "목표 상공", at_home: "기지", soc_ok: "SoC≥예비", link_base: "기지 통신", link_fwd: "전방 통신" };
+const MOTOR_DIM = { MN4014: [44.7, 34.5], MN4012: [44.7, 32.5], MN5008: [55.6, 32] };
+
+const state = { results: {}, order: [], sel: null, detail: null, runKind: "median", trace: null, cloud: [], t: 0, playing: false, running: false };
+
+/* ---------- helpers ---------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmtMin = s => (s / 60).toFixed(1);
+const pct = p => (p * 100).toFixed(1) + "%";
+function cfgLabel(c) {
+  const [mo, kv] = c.motor.split("_");
+  const pr = c.prop.replace("P", "").replace("x", "×");
+  const b = CAT.batteries[c.battery];
+  const ah = (+c.battery.match(/_(\d+)/g).pop().slice(1) / 1000).toFixed(1);
+  return { motor: `${mo} ${kv}`, prop: `${pr}″`, bat: `${b.chem} ${ah}Ah` };
+}
+// verdict uses the lower confidence bound: "met" only when p - eps >= 0.95 (Hoeffding, see header stat)
+function band(p, eps = 0) { return p - eps >= 0.95 ? "ok" : p >= 0.8 ? "mid" : "bad"; }
+function bandKo(p, eps = 0) { return p - eps >= 0.95 ? "충족" : p >= 0.95 ? "판정 보류" : p >= 0.8 ? "주의" : "미달"; }
+function mission() { return MS.missions[mk]; }
+function streamFor(k) { return STREAM_BASE + MKEYS.indexOf(k); }
+function isDefault() { return JSON.stringify(MS) === JSON.stringify(DEF) && CAT.other.cargo === DATA.catalog.other.cargo; }
+
+/* ---------- mission cards ---------- */
+function renderMissions() {
+  const nav = $("#missions"); nav.innerHTML = "";
+  for (const k of MKEYS) {
+    const m = MS.missions[k];
+    const b = document.createElement("button");
+    b.className = "mcard"; b.dataset.mk = k; b.setAttribute("aria-pressed", k === mk);
+    b.innerHTML = `<span class="nm">${m.name_ko}<small>${m.name_en}</small></span><span class="sm">${m.summary_ko}</span><span class="drv">${DRIVER[k]}</span>`;
+    b.onclick = () => { if (k === mk) return; mk = k; renderMissions(); renderForm(); start(); };
+    nav.appendChild(b);
+  }
+}
+
+/* ---------- parameter form ---------- */
+const FIELDS = () => {
+  const m = mission(), C = MS.common, Fl = Object.assign({}, C, m.flight || {});   // flight settings may be set per mission
+  const f = [
+    ["dist", m.forward_unit_m ? "전방부대 거리 (km)" : "목표 거리 (km)", (m.forward_unit_m ? m.forward_unit_m[0] : m.target_m[0]) / 1000, 0.5, 20, 0.5],
+    ["hold", mk === "relay" ? "중계 서비스 시간 (분)" : mk === "transport" ? "투하 정지 시간 (분)" : "감시 시간 (분)", m.hold_s / 60, 0.5, 120, 0.5],
+    ["va", "지령 대지속도 (m/s)", Fl.cmd_speed_mps, 2, 20, 0.5],
+    ["mg", "기한 여유 (%)", C.schedule_margin * 100, 0, 100, 1],
+    ["wup", "바람 분포 상한 (m/s)", C.uncertainty.wind_speed_mps[1], 0, 20, 0.5],
+    ["tilt", "최대 기울기 (°)", Fl.tilt_max_deg, 10, 70, 1],
+    ["res", "착륙 예비 SoC (%)", C.soc_reserve * 100, 0, 50, 1],
+    ["cap", "배터리 실용량 하한 (%)", C.uncertainty.capacity_factor[0] * 100, 50, 100, 1],
+    ["pf", "설치 손실 상한 (%)", (C.uncertainty.power_factor[1] - 1) * 100, 0, 50, 1],
+  ];
+  if (mk === "transport") f.push(["cargo", "화물 질량 (kg)", CAT.other.cargo / 1000, 0.1, 5, 0.1]);
+  if (mk === "relay") f.push(["link", "통신 거리 (km)", m.link_range_m / 1000, 0.5, 20, 0.1]);
+  return f;
+};
+function renderForm() {
+  const box = $("#form"); box.innerHTML = "";
+  for (const [id, lab, v, lo, hi, st] of FIELDS()) {
+    box.insertAdjacentHTML("beforeend", `<label for="f-${id}">${lab}<input id="f-${id}" type="number" value="${+v.toFixed(2)}" min="${lo}" max="${hi}" step="${st}"></label>`);
+  }
+  box.insertAdjacentHTML("beforeend", `<p class="note">자동비행은 PX4 임무 모드처럼 지령 대지속도를 유지하려 하고, 역풍이 강하면 기울기를 키웁니다. 기울기 한계(PX4 MPC_TILTMAX_AIR)나 추력 한계에 걸리면 대지속도가 떨어집니다. 도착·복귀 기한은 직선거리 ÷ 지령 대지속도에 기한 여유를 더한 값입니다. 풍속은 0부터 상한까지, 풍향은 전 방위에서 균등하게 뽑습니다. ${mk === "relay" ? "중계 지점은 기지와 전방부대의 중간입니다." : ""}</p>`);
+}
+function readForm() {
+  const g = id => { const el = $("#f-" + id); return el ? parseFloat(el.value) : NaN; };
+  const m = mission(), C = MS.common, err = [];
+  for (const [id, , , lo, hi] of FIELDS()) { const v = g(id); if (!(v >= lo && v <= hi)) err.push(`입력값 범위를 확인하세요 (${lo}–${hi}).`); }
+  if (err.length) { $("#formerr").textContent = err[0]; return false; }
+  $("#formerr").textContent = "";
+  const d = g("dist") * 1000;
+  if (m.forward_unit_m) { m.forward_unit_m = [d, 0]; m.target_m = [d / 2, 0]; m.link_range_m = g("link") * 1000; }
+  else m.target_m = [d, 0];
+  m.hold_s = g("hold") * 60;
+  m.flight = { cmd_speed_mps: g("va"), tilt_max_deg: g("tilt") };   // per mission
+  C.schedule_margin = g("mg") / 100; C.uncertainty.wind_speed_mps = [0, g("wup")];
+  C.soc_reserve = g("res") / 100;
+  C.uncertainty.capacity_factor = [g("cap") / 100, 1.0];
+  C.uncertainty.power_factor = [1.0, 1 + g("pf") / 100];
+  if (mk === "transport") CAT.other.cargo = g("cargo") * 1000;
+  return true;
+}
+
+/* ---------- SMC in a worker ---------- */
+const WORKER_SRC = document.getElementById("engine-src").textContent + `
+self.onmessage = e => {
+  const q = e.data, ME = self.MissionEngine;
+  const m = q.mission, C = q.C, cat = q.cat, S = ME.spec(m, C);
+  const d = ME.draws(q.N, C, ME.stream(q.stream));
+  if (q.type === "run") {
+    for (const cfg of q.cfgs) {
+      const cnt = {}; for (const k in S) cnt[k] = 0; const ms = new Float64Array(q.N);
+      for (let i = 0; i < q.N; i++) { const r = ME.evalOne(cfg, m, cat, C, d, i, q.dt, S, false); for (const k in S) if (r.rob[k] > 0) cnt[k]++; ms[i] = r.minSoc; }
+      ms.sort();
+      self.postMessage({ type: "row", id: cfg.id, gen: q.gen, p: Object.fromEntries(Object.entries(cnt).map(([k, v]) => [k, v / q.N])), minSocP05: ms[Math.floor(0.05 * q.N)] });
+    }
+    self.postMessage({ type: "done", gen: q.gen });
+  } else if (q.type === "detail") {
+    const rob = {}; for (const k in S) rob[k] = new Float64Array(q.N);
+    for (let i = 0; i < q.N; i++) { const r = ME.evalOne(q.cfg, m, cat, C, d, i, q.dt, S, false); for (const k in S) rob[k][i] = r.rob[k]; }
+    self.postMessage({ type: "detail", id: q.cfg.id, gen: q.gen, rob });
+  }
+};`;
+let worker = null, gen = 0;
+function newWorker() {
+  if (worker) worker.terminate();
+  worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
+  worker.onmessage = onWorker;
+}
+function N() { return ME.hoeffdingN(PREC[prec].eps, PREC[prec].delta); }
+
+function start() {
+  newWorker(); gen++;
+  const m = mission(), C = MS.common;
+  state.results = {}; state.sel = null; state.detail = null; state.trace = null; state.cloud = []; state.running = true;
+  const all = ME.configs(CAT).map(c => Object.assign(c, { sc: ME.screen(c, m, CAT, C) }));
+  state.all = all;
+  const ok = all.filter(c => c.sc.ok);
+  // evaluate the most promising first (nominal hover endurance), so the list fills top-down
+  ok.forEach(c => { c.nom = nominal(c); });
+  ok.sort((a, b) => b.nom.endur - a.nom.endur);
+  state.ok = ok;
+  renderOut(all.filter(c => !c.sc.ok));
+  renderSpec(); renderSITL();
+  renderRank();
+  $("#stat").textContent = `검증 중 · 반복 ${N().toLocaleString()}회 × ${ok.length}개 조합`;
+  $("#prog").style.width = "0%";
+  worker.postMessage({ type: "run", gen, mission: m, C, cat: CAT, N: N(), dt: DT, stream: streamFor(mk), cfgs: ok.map(({ sc, nom, ...c }) => c) });
+  setupScene();
+}
+function nominal(c) {
+  const m = mission(), C = MS.common, mb = c.sc.info, ba = CAT.batteries[c.battery];
+  const P = 4 * ME.motorPowerW(c, CAT, mb.takeoff_g / 4) + mb.aux_W;
+  return { P, endur: (1 - C.soc_reserve) * ba.Wh * 60 / P };
+}
+function onWorker(e) {
+  const q = e.data; if (q.gen !== gen) return;
+  if (q.type === "row") {
+    state.results[q.id] = q;
+    const n = Object.keys(state.results).length;
+    $("#prog").style.width = (100 * n / state.ok.length) + "%";
+    renderRank();
+    if (!state.sel && n >= Math.min(3, state.ok.length)) { /* wait for done to pick the best */ }
+  } else if (q.type === "done") {
+    state.running = false;
+    $("#stat").textContent = `완료 · 반복 ${N().toLocaleString()}회, 오차 ±${PREC[prec].eps} (신뢰도 ${(100 * (1 - PREC[prec].delta)).toFixed(0)}%)`;
+    renderRank();
+    if (state.order.length) select(state.order[0]);
+  } else if (q.type === "detail") {
+    if (!state.sel || q.id !== state.sel.id) return;
+    state.detail = q.rob; pickRun();
+  }
+}
+
+/* ---------- ranking ---------- */
+function renderRank() {
+  const ul = $("#rank"); ul.innerHTML = "";
+  const eps = PREC[prec].eps;
+  const done = state.ok.filter(c => state.results[c.id]);
+  done.sort((a, b) => (state.results[b.id].p.spec - state.results[a.id].p.spec) || (a.sc.info.takeoff_g - b.sc.info.takeoff_g));
+  state.order = done;
+  const pending = state.ok.length - done.length;
+  for (const c of done) {
+    const r = state.results[c.id], p = r.p.spec, L = cfgLabel(c);
+    const li = document.createElement("li");
+    const b = document.createElement("button"); b.className = "row"; b.setAttribute("aria-pressed", state.sel && state.sel.id === c.id);
+    const lo = Math.max(0, p - eps), hi = Math.min(1, p + eps);
+    b.innerHTML = `<span class="cfg">${L.motor} · ${L.prop} · ${L.bat}</span>
+      <span class="p ${band(p, eps)}">${pct(p)}</span>
+      <span class="meta">${(c.sc.info.takeoff_g / 1000).toFixed(2)} kg · T/W ${c.sc.info.tw.toFixed(2)} · 최저 SoC(하위 5%) ${(r.minSocP05 * 100).toFixed(0)}%</span>
+      <span class="chip ${band(p, eps)}" title="충족: 오차를 뺀 하한이 95% 이상. 판정 보류: 추정값은 95% 이상이지만 오차 안에서 95%와 겹침">${bandKo(p, eps)}</span>
+      <span class="ci" aria-hidden="true"><span class="rng" style="left:${lo * 100}%;width:${(hi - lo) * 100}%;background:var(--${band(p, eps) === "ok" ? "pass" : band(p, eps) === "mid" ? "warn" : "fail"})"></span><span class="pt" style="left:calc(${p * 100}% - 1px);background:var(--ink)"></span></span>`;
+    b.onclick = () => select(c);
+    li.appendChild(b); ul.appendChild(li);
+  }
+  if (pending > 0) ul.insertAdjacentHTML("beforeend", `<li class="muted" style="font-size:12px;padding:6px 2px">${pending}개 조합 계산 중…</li>`);
+  if (!state.ok.length) ul.insertAdjacentHTML("beforeend", `<li class="muted" style="padding:6px 2px">사전 검사를 통과한 조합이 없습니다. 임무 조건을 완화하거나 아래 제외 사유를 확인하세요.</li>`);
+}
+function renderOut(list) {
+  const why = { thrust_to_weight: "추력 부족 (최대추력/중량 < 2)", hover_outside_bench: "호버 추력이 제조사 시험 범위 밖 (외삽 금지)" };
+  const cnt = {}; list.forEach(c => cnt[c.sc.reason] = (cnt[c.sc.reason] || 0) + 1);
+  $("#out").querySelector("summary").textContent = `사전 검사에서 제외된 조합 ${list.length}개 — ` + Object.entries(cnt).map(([k, v]) => `${why[k]} ${v}`).join(", ");
+  $("#outlist").innerHTML = list.map(c => { const L = cfgLabel(c); return `<li>${L.motor} · ${L.prop} · ${L.bat} — ${why[c.sc.reason]} (${(c.sc.info.takeoff_g / 1000).toFixed(2)} kg, T/W ${c.sc.info.tw.toFixed(2)})</li>`; }).join("");
+}
+
+/* ---------- selection, representative run ---------- */
+function select(c) {
+  state.sel = c; state.detail = null; state.trace = null;
+  renderRank(); renderModel(c); renderKV(c); renderSpec(); renderSITL();
+  worker.postMessage({ type: "detail", gen, mission: mission(), C: MS.common, cat: CAT, N: N(), dt: DT, stream: streamFor(mk), cfg: (({ sc, nom, ...x }) => x)(c) });
+  // cloud of sample SoC traces (first 40 replications of the same draws)
+  const d = ME.draws(40, MS.common, ME.stream(streamFor(mk))), S = ME.spec(mission(), MS.common);
+  state.cloud = []; for (let i = 0; i < 40; i++) state.cloud.push(ME.evalOne(c, mission(), CAT, MS.common, d, i, DT, S, true).s.soc);
+  drawChart();
+}
+function pickRun() {
+  const r = state.detail.spec, n = r.length, idx = Array.from({ length: n }, (_, i) => i).sort((a, b) => r[a] - r[b]);
+  const i = state.runKind === "worst" ? idx[0] : state.runKind === "p05" ? idx[Math.floor(0.05 * n)] : idx[Math.floor(0.5 * n)];
+  const d = ME.draws(N(), MS.common, ME.stream(streamFor(mk))), S = ME.spec(mission(), MS.common);
+  const ev = ME.evalOne(state.sel, mission(), CAT, MS.common, d, i, DT, S, true);
+  state.trace = { ev, draw: { cap: d.capacity_factor[i], w: d.wind_speed[i], wd: d.wind_dir[i], pf: d.power_factor[i] }, idx: i };
+  state.t = 0; $("#scrub").value = 0;
+  renderSpec(); drawChart(); updateTrack(); updateFrame();
+}
+document.querySelectorAll("[data-run]").forEach(b => b.onclick = () => {
+  state.runKind = b.dataset.run;
+  document.querySelectorAll("[data-run]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  if (state.detail) pickRun();
+});
+
+/* ---------- STL panel ---------- */
+function predKo(n) { return n === "soc_ok" ? `SoC≥${(MS.common.soc_reserve * 100).toFixed(0)}%` : PRED_KO[n]; }
+function stlHTML(tree) {
+  const k = tree[0];
+  if (k === "pred") return `<span>${predKo(tree[1])}</span>`;
+  if (k === "and") return tree[1].map(c => c[0] === "and" ? "(" + stlHTML(c) + ")" : stlHTML(c)).join(" <b>∧</b> ");
+  const inner = tree[3][0] === "and" ? "(" + stlHTML(tree[3]) + ")" : stlHTML(tree[3]);
+  return `<b>${k}</b><sub>[${fmtMin(tree[1])}, ${fmtMin(tree[2])}]</sub> ${inner}`;
+}
+function clauseText(name) {
+  const m = mission(), C = MS.common, t = ME.timing(m, C), r = C.radius_m;
+  const T = { Ta: fmtMin(t.Ta), Th: fmtMin(t.Th), Tr: fmtMin(t.Tr), H: fmtMin(t.H), end: fmtMin(t.Ta + t.Th) };
+  const res = (C.soc_reserve * 100).toFixed(0);
+  if (m.spec_pattern === "reach-hold-return") return {
+    reach: `출발 후 ${T.Ta}분 안에 목표 반경 ${r} m 안에 들어간다.`,
+    hold: `도착한 그 시점부터 ${T.Th}분 동안 목표 반경 안에 계속 머문다.`,
+    return: `도착·${HOLDNAME[mk]}을 모두 해내고, 마친 뒤 ${T.Tr}분 안에 기지로 돌아온다 (앞 두 조건 포함).`,
+    reserve: `비행 내내 배터리 잔량이 ${res}% 아래로 내려가지 않는다.`,
+  }[name];
+  return {
+    reach: `출발 후 ${T.Ta}분 안에 기지와 전방부대 양쪽 통신거리(${(m.link_range_m / 1000).toFixed(1)} km) 안에 들어간다.`,
+    hold: `정해진 시간창 ${T.Ta}–${T.end}분 동안 한순간도 빠짐없이 양쪽 통신거리 안에 있다.`,
+    return: `서비스가 끝난 ${T.end}분 이후 ${T.Tr}분 안에 기지로 돌아온다.`,
+    reserve: `비행 내내 배터리 잔량이 ${res}% 아래로 내려가지 않는다.`,
+  }[name];
+}
+function renderSpec() {
+  const m = mission(), S = ME.spec(m, MS.common);
+  $("#formula").innerHTML = `φ = ` + stlHTML(S.spec);
+  const names = { reach: "도착", hold: HOLDNAME[mk], return: "복귀", reserve: "예비 전력" };
+  const r = state.sel && state.results[state.sel.id];
+  const tr = state.trace;
+  $("#clauses").innerHTML = ["reach", "hold", "return", "reserve"].map(k => {
+    const p = r ? r.p[k] : null;
+    const rv = tr ? tr.ev.rob[k] : null;
+    return `<li class="clause"><span class="nm">${names[k]}</span><span class="ex">${clauseText(k)}</span>
+      <span class="pv ${p == null ? "" : band(p)}">${p == null ? "–" : pct(p)}</span>
+      <span class="fx">${stlHTML(S[k])}</span>
+      ${rv == null ? "" : `<span class="rv">재생 중인 비행의 여유도 <span class="mono ${rv > 0 ? "ok" : "bad"}">${rv >= 0 ? "+" : ""}${rv.toFixed(3)}</span> ${rv > 0 ? "만족" : "위반"}</span>`}</li>`;
+  }).join("") + (r ? `<li class="clause"><span class="nm">전체 φ</span><span class="ex">위 조건을 모두 동시에 만족할 확률${isDefault() && DATA.ref && DATA.ref[mk] && DATA.ref[mk][state.sel.id] != null ? ` · 논문용 Python 값(반복 ${DATA.refN.toLocaleString()}회, ±0.01) <span class="mono">${pct(DATA.ref[mk][state.sel.id])}</span>` : ""}</span><span class="pv ${band(r.p.spec, PREC[prec].eps)}">${pct(r.p.spec)}</span></li>` : "");
+}
+
+/* ---------- SoC chart ---------- */
+function drawChart() {
+  const cv = $("#chart"), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const t = ME.timing(mission(), MS.common), H = t.H / 60;
+  const L = 34, R = 8, Tp = 8, B = 24, pw = w - L - R, ph = h - Tp - B;
+  const X = m => L + pw * m / H, Y = s => Tp + ph * (1 - s);
+  g.font = "11px " + css("--font-data"); g.fillStyle = css("--muted"); g.strokeStyle = css("--grid"); g.lineWidth = 1;
+  for (const s of [0, .2, .4, .6, .8, 1]) { g.beginPath(); g.moveTo(L, Y(s)); g.lineTo(L + pw, Y(s)); g.stroke(); g.fillText((s * 100) + "%", 2, Y(s) + 4); }
+  const step = H > 60 ? 15 : H > 25 ? 10 : 5;
+  for (let m = 0; m <= H + 1e-9; m += step) { g.fillText(m + "분", X(m) - 8, h - 6); }
+  // deadlines
+  const marks = mission().spec_pattern === "service-window" ? [[t.Ta, "서비스 시작"], [t.Ta + t.Th, "종료"]] : [[t.Ta, "도착 기한"]];
+  g.setLineDash([3, 3]); g.strokeStyle = css("--muted");
+  for (const [s, lab] of marks) { g.beginPath(); g.moveTo(X(s / 60), Tp); g.lineTo(X(s / 60), Tp + ph); g.stroke(); g.fillText(lab, X(s / 60) + 3, Tp + 10); }
+  g.strokeStyle = css("--fail"); g.beginPath(); g.moveTo(L, Y(MS.common.soc_reserve)); g.lineTo(L + pw, Y(MS.common.soc_reserve)); g.stroke(); g.setLineDash([]);
+  g.fillStyle = css("--fail"); g.fillText(`예비 ${(MS.common.soc_reserve * 100).toFixed(0)}%`, L + pw - 52, Y(MS.common.soc_reserve) - 4);
+  const line = (soc, col, lw, a) => { g.globalAlpha = a; g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); for (let k = 0; k < soc.length; k++) { const x = X(k * DT / 60), y = Y(Math.max(0, soc[k])); k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.globalAlpha = 1; };
+  for (const s of state.cloud) line(s, css("--muted"), 1, 0.25);
+  if (state.trace) {
+    line(state.trace.ev.s.soc, css("--accent"), 2.2, 1);
+    g.strokeStyle = css("--ink"); g.lineWidth = 1; g.beginPath(); g.moveTo(X(state.t / 60), Tp); g.lineTo(X(state.t / 60), Tp + ph); g.stroke();
+  }
+  $("#chartnote").textContent = state.cloud.length ? `회색: 반복 40회 · 파랑: 재생 중인 비행` : "";
+}
+
+/* ---------- 3D mission map ---------- */
+let R3 = null;
+function initMap() {
+  const cv = $("#map");
+  const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 2000);
+  const ctl = new THREE.OrbitControls(cam, cv); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.49;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 0.9));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.6); dl.position.set(30, 60, 20); scene.add(dl);
+  const world = new THREE.Group(); scene.add(world);
+  const drone = makeDrone(null, 1); scene.add(drone);
+  R3 = { renderer, scene, cam, ctl, world, drone, labels: [] };
+  new ResizeObserver(sizeMap).observe($("#mapbox")); sizeMap();
+  (function loop() { requestAnimationFrame(loop); tick(); ctl.update(); placeLabels(); renderer.render(scene, cam); })();
+}
+function sizeMap() { if (!R3) return; const b = $("#mapbox"); R3.renderer.setSize(b.clientWidth, b.clientHeight, false); R3.cam.aspect = b.clientWidth / b.clientHeight; R3.cam.updateProjectionMatrix(); }
+const U = 100;     // 1 scene unit = 100 m
+const ALT = 3;     // display altitude (scene units)
+function col(n) { return new THREE.Color(css(n)); }
+function setupScene() {
+  if (!R3) return;
+  const W = R3.world; while (W.children.length) W.remove(W.children[0]);
+  R3.labels.forEach(l => l.el.remove()); R3.labels = [];
+  const m = mission(), far = (m.forward_unit_m || m.target_m)[0] / U;
+  // ground grid in 1 km squares
+  const ext = Math.ceil(far / 10) * 10 + 20;
+  const grid = new THREE.GridHelper(ext * 2, ext / 5, col("--line"), col("--grid")); grid.position.x = far / 2; W.add(grid);
+  const pad = (x, y, color, r) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.15, 6), new THREE.MeshLambertMaterial({ color })); g.position.set(x, 0.08, -y); W.add(g); return g; };
+  pad(0, 0, col("--ink"), 1.6); addLabel("기지", 0, 0, 1.2);
+  const tx = m.target_m[0] / U;
+  // target / station: radius ring at true scale + beacon pole
+  const ring = new THREE.Mesh(new THREE.RingGeometry(C().radius_m / U * 0.8, C().radius_m / U, 48), new THREE.MeshBasicMaterial({ color: col("--accent"), side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(tx, 0.05, 0); W.add(ring);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, ALT * 2), new THREE.MeshBasicMaterial({ color: col("--accent") })); pole.position.set(tx, ALT, 0); W.add(pole);
+  addLabel(mk === "relay" ? "중계 지점" : mk === "transport" ? "투하 지점" : "감시 목표", tx, 0, ALT * 2 + 0.6);
+  if (m.forward_unit_m) {
+    const fx = m.forward_unit_m[0] / U; pad(fx, 0, col("--warn"), 1.6); addLabel("전방부대", fx, 0, 1.2);
+    for (const [cx, c] of [[0, "--accent"], [fx, "--warn"]]) {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(m.link_range_m / U, 96), new THREE.MeshBasicMaterial({ color: col(c), transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false }));
+      disc.rotation.x = -Math.PI / 2; disc.position.set(cx, 0.02, 0); W.add(disc);
+      const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 128 }, (_, i) => new THREE.Vector3(cx + m.link_range_m / U * Math.cos(i / 128 * 2 * Math.PI), 0.04, m.link_range_m / U * Math.sin(i / 128 * 2 * Math.PI)))), new THREE.LineBasicMaterial({ color: col(c), transparent: true, opacity: 0.6 }));
+      W.add(edge);
+    }
+  }
+  // planned straight route (dashed)
+  const plan = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, ALT, 0), new THREE.Vector3(tx, ALT, 0)]), new THREE.LineDashedMaterial({ color: col("--muted"), dashSize: 1, gapSize: 0.8 }));
+  plan.computeLineDistances(); W.add(plan);
+  for (let k = 1; k * 10 <= far; k++) addLabel(`${k} km`, k * 10, 0, 0.1, true);
+  R3.track = null; R3.wind = null;
+  const b = $("#mapbox"), asp = b.clientWidth / Math.max(1, b.clientHeight), zoom = asp < 1.3 ? 1.3 / asp : 1;
+  R3.cam.position.set(far * 0.5 - far * 0.15 * zoom, (far * 0.55 + 12) * zoom, (far * 0.75 + 12) * zoom);
+  R3.ctl.target.set(far * 0.5, 0, 0); R3.ctl.update();
+  R3.scene.remove(R3.drone); R3.drone = makeDrone(null, 1); R3.scene.add(R3.drone); R3.drone.visible = false;
+  updateLegend(); updateHUD();
+}
+function C() { return MS.common; }
+function addLabel(text, x, y, h, small) {
+  const el = document.createElement("div"); el.className = "lbl"; el.textContent = text; if (small) { el.style.fontWeight = 400; el.style.color = "var(--muted)"; el.style.background = "transparent"; }
+  $("#labels").appendChild(el); R3.labels.push({ el, p: new THREE.Vector3(x, h, -y) });
+}
+function placeLabels() {
+  const b = $("#mapbox"), w = b.clientWidth, h = b.clientHeight;
+  for (const l of R3.labels) { const v = l.p.clone().project(R3.cam); const vis = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1; l.el.hidden = !vis; l.el.style.left = ((v.x + 1) / 2 * w) + "px"; l.el.style.top = ((1 - v.y) / 2 * h) + "px"; }
+}
+function updateTrack() {
+  if (!R3 || !state.trace) return;
+  const W = R3.world, s = state.trace.ev.s;
+  if (R3.track) W.remove(R3.track); if (R3.wind) W.remove(R3.wind);
+  const pts = []; for (let k = 0; k < s.n; k += 2) pts.push(new THREE.Vector3(s.x[k] / U, ALT, -s.y[k] / U));
+  R3.track = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: col("--accent") })); W.add(R3.track);
+  const d = state.trace.draw, dir = new THREE.Vector3(Math.cos(d.wd), 0, -Math.sin(d.wd));
+  R3.wind = new THREE.ArrowHelper(dir, new THREE.Vector3(-dir.x * 6 - 4, ALT + 2, -dir.z * 6 + 6), 2 + d.w * 1.2, col("--warn").getHex(), 1.4, 0.9); W.add(R3.wind);
+  R3.scene.remove(R3.drone); R3.drone = makeDrone(state.sel, 1 / 300); R3.scene.add(R3.drone);
+  $("#scrub").max = Math.round(ME.timing(mission(), C()).H);
+  updateLegend();
+}
+function updateLegend() {
+  const tr = state.trace;
+  $("#legend").innerHTML = `<div><i style="background:var(--accent)"></i>재생 중인 비행 궤적</div><div><i style="background:var(--muted)"></i>계획 경로</div>
+    ${mk === "relay" ? `<div><i style="background:var(--accent);opacity:.5"></i>기지 통신거리 <i style="background:var(--warn);opacity:.7"></i>전방 통신거리</div>` : ""}
+    <div><i style="background:var(--warn)"></i>바람 (화살표 길이 ∝ 풍속)</div>
+    <div>격자 1 km · 기체와 고도는 보기 쉽게 확대 표시</div>`;
+}
+
+/* airframe built from catalog dimensions (mm) */
+function makeDrone(c, unitsPerMm) {
+  const g = new THREE.Group();
+  if (!c) return g;
+  const diag = c.sc ? c.sc.info.diag_mm : 650, prD = CAT.props[c.prop].diam_in * 25.4;
+  const [mD, mH] = MOTOR_DIM[c.motor.split("_")[0]], [bl, bw, bh] = CAT.batteries[c.battery].dims_mm;
+  const S = unitsPerMm;
+  const ink = col("--ink"), acc = col("--accent");
+  const mat = cc => new THREE.MeshLambertMaterial({ color: cc });
+  const arm = new THREE.BoxGeometry(diag * S, 14 * S, 22 * S);
+  for (const a of [Math.PI / 4, -Math.PI / 4]) { const m = new THREE.Mesh(arm, mat(ink)); m.rotation.y = a; g.add(m); }
+  const hub = new THREE.Mesh(new THREE.BoxGeometry(150 * S, 30 * S, 150 * S), mat(ink)); g.add(hub);
+  const bat = new THREE.Mesh(new THREE.BoxGeometry(bl * S, bh * S, bw * S), mat(acc)); bat.position.y = (15 + bh / 2) * S; g.add(bat);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + i * Math.PI / 2, x = Math.cos(a) * diag / 2 * S, z = Math.sin(a) * diag / 2 * S;
+    const mo = new THREE.Mesh(new THREE.CylinderGeometry(mD / 2 * S, mD / 2 * S, mH * S, 20), mat(ink)); mo.position.set(x, (7 + mH / 2) * S, z); g.add(mo);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(prD / 2 * S, 48), new THREE.MeshBasicMaterial({ color: acc, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2; disc.position.set(x, (9 + mH) * S, z); g.add(disc);
+    const rim = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 48 }, (_, k) => new THREE.Vector3(x + prD / 2 * S * Math.cos(k / 48 * 2 * Math.PI), (9 + mH) * S, z + prD / 2 * S * Math.sin(k / 48 * 2 * Math.PI)))), new THREE.LineBasicMaterial({ color: acc }));
+    g.add(rim);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(5 * S, 5 * S, 180 * S, 8), mat(ink)); leg.position.set(x * 0.35, -90 * S, z * 0.35); g.add(leg);
+  }
+  const k = mk;
+  if (k === "recon") { const ball = new THREE.Mesh(new THREE.SphereGeometry(55 * S, 24, 16), mat(col("--muted"))); ball.position.y = -70 * S; g.add(ball); }
+  if (k === "transport") { const box = new THREE.Mesh(new THREE.BoxGeometry(200 * S, 140 * S, 160 * S), mat(col("--warn"))); box.position.y = -100 * S; box.name = "cargo"; g.add(box); }
+  if (k === "relay") for (const sx of [-1, 1]) { const ant = new THREE.Mesh(new THREE.CylinderGeometry(4 * S, 4 * S, 220 * S, 8), mat(col("--warn"))); ant.position.set(sx * 50 * S, -120 * S, 0); g.add(ant); }
+  return g;
+}
+
+/* ---------- playback ---------- */
+let last = 0;
+function tick() {
+  const now = performance.now(), dtw = (now - last) / 1000; last = now;
+  if (state.playing && state.trace) {
+    const H = ME.timing(mission(), C()).H;
+    state.t = Math.min(H, state.t + dtw * H / 20);      // whole mission in 20 s
+    if (state.t >= H) { state.playing = false; $("#play").textContent = "재생"; }
+    $("#scrub").value = state.t; updateFrame(); drawChart();
+  }
+}
+function phaseAt(t) {
+  const bp = state.trace.ev.bp, T = bp.T; const names = mk === "relay" ? ["진입", "중계 대기·서비스", "복귀"] : mk === "transport" ? ["진입", "투하 정지", "복귀"] : ["진입", "감시", "복귀"];
+  if (t >= T[T.length - 1]) return bp.dead ? "배터리 소진 — 기체 손실" : "착륙 완료";
+  let i = 0; while (i < T.length - 2 && T[i + 1] <= t) i++; return names[i] || "";
+}
+function updateFrame() {
+  if (!state.trace) return;
+  const s = state.trace.ev.s, k = Math.min(s.n - 1, Math.round(state.t / DT));
+  const x = s.x[k] / U, y = s.y[k] / U, k2 = Math.min(s.n - 1, k + 1);
+  const dr = R3.drone; dr.visible = true;
+  const ended = state.t >= state.trace.ev.bp.T[state.trace.ev.bp.T.length - 1];
+  dr.position.set(x, ended && !state.trace.ev.bp.dead ? 0.6 : ALT, -y);
+  const vx = s.x[k2] - s.x[k], vy = s.y[k2] - s.y[k]; if (Math.hypot(vx, vy) > 1) dr.rotation.y = Math.atan2(vy, vx);
+  const cargo = dr.getObjectByName("cargo"); if (cargo) cargo.visible = !(phaseAt(state.t) === "복귀" || ended);
+  $("#tlabel").textContent = fmtMin(state.t) + "분";
+  updateHUD(k);
+}
+function updateHUD(k) {
+  const h = $("#hud");
+  if (!state.trace || k == null) { h.innerHTML = `<b>${mission().name_ko}</b><span class="muted">${state.running ? "확률 계산 중…" : "조합을 고르면 비행을 재생합니다"}</span>`; return; }
+  const s = state.trace.ev.s, d = state.trace.draw, L = cfgLabel(state.sel);
+  h.innerHTML = `<b>${L.motor} · ${L.prop} · ${L.bat}</b>
+    <span>단계 <span class="mono">${phaseAt(state.t)}</span></span>
+    <span>배터리 <span class="mono ${s.soc[k] > C().soc_reserve ? "" : "bad"}">${(Math.max(0, s.soc[k]) * 100).toFixed(1)}%</span> · 기지까지 <span class="mono">${(Math.hypot(s.x[k], s.y[k]) / 1000).toFixed(2)} km</span></span>
+    <span class="muted cond">이 비행의 조건: 풍속 <span class="mono">${d.w.toFixed(1)} m/s</span>, 실용량 <span class="mono">${(d.cap * 100).toFixed(0)}%</span>, 설치 손실 <span class="mono">+${((d.pf - 1 - (C().flight_control_overhead || 0)) * 100).toFixed(0)}%</span> (+ 비행제어 ${((C().flight_control_overhead || 0) * 100).toFixed(0)}%)</span>`;
+}
+$("#scrub").oninput = e => { state.t = +e.target.value; state.playing = false; $("#play").textContent = "재생"; updateFrame(); drawChart(); };
+$("#play").onclick = () => { if (!state.trace) return; const H = ME.timing(mission(), C()).H; if (state.t >= H) state.t = 0; state.playing = !state.playing; $("#play").textContent = state.playing ? "일시정지" : "재생"; };
+
+/* ---------- airframe viewer ---------- */
+let M3 = null;
+function initModel() {
+  const cv = $("#model"), renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 0.95)); const dl = new THREE.DirectionalLight(0xffffff, 0.5); dl.position.set(2, 4, 3); scene.add(dl);
+  const ctl = new THREE.OrbitControls(cam, cv); ctl.enableDamping = true; ctl.autoRotate = !matchMedia("(prefers-reduced-motion: reduce)").matches; ctl.autoRotateSpeed = 1.2; ctl.enablePan = false;
+  M3 = { renderer, scene, cam, ctl, obj: null };
+  const size = () => { const b = $("#modelbox"); renderer.setSize(b.clientWidth, b.clientHeight, false); cam.aspect = b.clientWidth / b.clientHeight; cam.updateProjectionMatrix(); };
+  new ResizeObserver(size).observe($("#modelbox")); size();
+  (function loop() { requestAnimationFrame(loop); ctl.update(); renderer.render(scene, cam); })();
+}
+function renderModel(c) {
+  if (!M3) return; if (M3.obj) M3.scene.remove(M3.obj);
+  M3.obj = makeDrone(c, 1 / 1000); M3.scene.add(M3.obj);
+  const span = (c.sc.info.diag_mm + CAT.props[c.prop].diam_in * 25.4) / 1000;
+  M3.cam.position.set(span * 1.1, span * 0.8, span * 1.3); M3.ctl.target.set(0, -0.03, 0); M3.ctl.update();
+  $("#modelnote").textContent = `대각 ${c.sc.info.diag_mm} mm · 프롭 ${CAT.props[c.prop].diam_in}″`;
+}
+function renderKV(c) {
+  const i = c.sc.info, n = nominal(c), b = CAT.batteries[c.battery];
+  const rows = [["이륙 중량", (i.takeoff_g / 1000).toFixed(2) + " kg"], ["최대추력/중량", i.tw.toFixed(2)], ["호버 전력 (무풍·공칭)", n.P.toFixed(0) + " W"],
+    ["배터리 에너지", b.Wh.toFixed(0) + " Wh" + (b.status === "synthesized" ? " (합성값)" : "")], ["예비 제외 호버 지속", n.endur.toFixed(1) + " 분"], ["프레임 질량", i.frame_g.toFixed(0) + " g"]];
+  if (i.drop_g) rows.splice(1, 0, ["투하 후 중량", (i.after_drop_g / 1000).toFixed(2) + " kg"]);
+  $("#kv").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+/* ---------- controls ---------- */
+$("#run").onclick = () => { if (readForm()) { renderMissions(); start(); } };
+$("#reset").onclick = () => { MS = JSON.parse(JSON.stringify(DEF)); CAT = JSON.parse(JSON.stringify(DATA.catalog)); renderMissions(); renderForm(); $("#formerr").textContent = ""; start(); };
+for (const [id, p] of [["#prec-fast", "fast"], ["#prec-full", "full"]]) $(id).onclick = () => { prec = p; $("#prec-fast").setAttribute("aria-pressed", p === "fast"); $("#prec-full").setAttribute("aria-pressed", p === "full"); start(); };
+new ResizeObserver(() => drawChart()).observe($("#chart"));
+// recolor 3D + chart when the viewer's theme changes
+const retheme = () => { setupScene(); if (state.sel) { renderModel(state.sel); updateTrack(); updateFrame(); } drawChart(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
+new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+$("#foot").innerHTML = `모델 가정: 기체는 지령 대지속도를 유지하려고 항력만큼 기울어지고, 그때 필요한 추력을 제조사 정적 시험표로 전력에 환산합니다. 항력은 X500 비행 데이터로 맞춘 식을 프레임 크기로 환산해 씁니다. 바람은 비행 1회마다 일정한 2차원 벡터입니다. 전력에는 PX4 SITL로 측정한 비행제어 몫 5%를 더합니다.
+  불확실성 4가지(배터리 실용량, 풍속, 풍향, 설치 손실)는 모두 균등분포이며, 모든 조합이 같은 난수열을 공유하므로(공통 난수) 조합 간 차이는 운이 아니라 설계 차이입니다.
+  반복 횟수는 Hoeffding 부등식 N = ⌈ln(2/δ)/(2ε²)⌉로 정합니다. 부품 사양 출처와 모든 결정의 근거는 저장소의 docs/DECISIONS.md에 있습니다.`;
+
+function renderSITL() {
+  const rows = (DATA.sitl || {}).A || [], tab = $("#sitltab");
+  if (!rows.length) { $("#sitlpanel").hidden = true; return; }
+  const wk = { calm: "무풍", head8: "역풍 8 m/s", tail8: "순풍 8 m/s", cross8: "측풍 8 m/s", head5: "역풍 5 m/s", tail5: "순풍 5 m/s" };
+  const rk = { pass: "통과 조합", marginal: "경계 조합", lightest: "판정 보류 조합" };
+  const mine = rows.filter(r => r.mission === mk);
+  tab.innerHTML = `<thead><tr><th>조합</th><th>바람</th><th>도착 모델/SITL (분)</th><th>비행 시간 모델/SITL (분)</th><th>사용 에너지 모델/SITL (Wh)</th><th>차이</th><th>φ 여유도 모델/SITL</th><th>판정 일치</th></tr></thead><tbody>` +
+    mine.map(r => { const L = cfgLabel({ motor: r.config.split("+")[0], prop: r.config.split("+")[1], battery: r.config.split("+")[2] });
+      const de = 100 * (r.energy_Wh_sitl - r.energy_Wh_model) / r.energy_Wh_model, agree = (r.rob_model.spec > 0) === (r.rob_sitl.spec > 0);
+      return `<tr class="${state.sel && state.sel.id === r.config ? "cur" : ""}"><td>${rk[r.role]} · ${L.motor} · ${L.prop} · ${L.bat}</td><td>${wk[r.wind]}</td>
+        <td>${fmtMin(r.t_arrive_model)} / ${r.t_arrive_s == null ? "–" : fmtMin(r.t_arrive_s)}</td><td>${fmtMin(r.t_end_model)} / ${fmtMin(r.t_end_sitl)}</td>
+        <td>${r.energy_Wh_model.toFixed(0)} / ${r.energy_Wh_sitl.toFixed(0)}</td><td>${de >= 0 ? "+" : ""}${de.toFixed(1)}%</td>
+        <td><span class="${r.rob_model.spec > 0 ? "ok" : "bad"}">${r.rob_model.spec.toFixed(2)}</span> / <span class="${r.rob_sitl.spec > 0 ? "ok" : "bad"}">${r.rob_sitl.spec.toFixed(2)}</span></td>
+        <td class="${agree ? "ok" : "bad"}">${agree ? "일치" : "불일치"}</td></tr>`; }).join("") + "</tbody>";
+  const mc = (DATA.sitl || {}).B;
+  $("#sitlmc").innerHTML = mc ? `보정 실험 (20분 체공 비행 프로필, 경계 조합, SMC와 같은 난수열의 처음 ${mc.n}회): 전체 명세 판정 일치 <b class="mono">${mc.agree}/${mc.n}</b> · SITL 만족 비율 <span class="mono">${pct(mc.p_sitl)}</span>, 모델 만족 비율 <span class="mono">${pct(mc.p_model)}</span> · 에너지 차이 평균 <span class="mono">${mc.de_mean >= 0 ? "+" : ""}${mc.de_mean.toFixed(1)}%</span> (범위 ${mc.de_min.toFixed(1)}–${mc.de_max.toFixed(1)}%)<br><span class="muted">모델에는 PX4로 측정한 비행제어 몫 5%가 들어 있습니다. 이 5%는 다른 조합의 비행에서 정했으므로, 위 결과는 보정과 독립인 검증입니다. 이 비행 프로필은 임무가 아니라 보정용입니다.</span>` : "";
+  $("#sitlnote").textContent = `${mine.length}회 비행 · 시뮬레이션 배속 10×`;
+}
+
+renderMissions(); renderForm();
+try { initMap(); initModel(); } catch (e) { $("#mapbox").insertAdjacentHTML("beforeend", `<p class="muted" style="padding:12px">3D 화면을 열 수 없습니다 (WebGL 미지원). 확률 계산과 그래프는 그대로 작동합니다.</p>`); }
+start();
+</script>
