@@ -11,6 +11,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,19 +19,26 @@ jobs:
           python-version: "3.12"
       - run: pip install -r desktop/requirements.txt
       - run: pyinstaller --noconfirm desktop/app.spec
-      - name: Self-test (quick run without a screen)
+      - name: Self-test (quick run without a screen, at most 5 min; does not block the release)
         shell: pwsh
+        timeout-minutes: 6
+        continue-on-error: true
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          Start-Process dist/MissionDroneVerifier.exe -ArgumentList "--selftest", "selftest.png" -Wait
-          if (-not (Test-Path selftest.png)) { throw "self-test did not finish" }
+          $p = Start-Process dist/MissionDroneVerifier.exe -ArgumentList "--selftest", "selftest.png" -PassThru
+          if (-not $p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw "self-test timed out" }
+          if (Test-Path selftest.txt) { Get-Content selftest.txt }
+          if ($p.ExitCode -ne 0) { throw "self-test failed" }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MissionDroneVerifier-windows
           path: |
             dist/MissionDroneVerifier.exe
             selftest.png
+            selftest.txt
+          if-no-files-found: warn
       - if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:

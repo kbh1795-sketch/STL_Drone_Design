@@ -56,20 +56,33 @@ class SMCJob(QThread):
     row = Signal(str, dict, float)
     progress = Signal(int, int)
     finished_ok = Signal()
+    failed = Signal(str)
 
     def __init__(self, cfgs, mk, cat, M, N, workers):
-        super().__init__(); self.args = (cfgs, mk, cat, M, N); self.workers = workers; self.stop = False
+        super().__init__(); self.args = (cfgs, mk, cat, M, N); self.workers = workers; self.stop = False; self.done = set()
+
+    def _emit(self, res, n):
+        cid, p, ms = res; self.done.add(cid)
+        self.row.emit(cid, p, ms); self.progress.emit(len(self.done), n)
 
     def run(self):
         cfgs, mk, cat, M, N = self.args
-        with ProcessPoolExecutor(max_workers=self.workers, mp_context=mp.get_context("spawn")) as ex:
-            futs = [ex.submit(core.run_config, (c, mk, cat, M, N)) for c in cfgs]
-            for i, f in enumerate(as_completed(futs)):
-                if self.stop:
-                    for g in futs: g.cancel()
-                    return
-                cid, p, ms = f.result()
-                self.row.emit(cid, p, ms); self.progress.emit(i + 1, len(cfgs))
+        try:                                                   # worker processes (one per CPU core)
+            if self.workers < 2: raise RuntimeError("single core")
+            with ProcessPoolExecutor(max_workers=self.workers, mp_context=mp.get_context("spawn")) as ex:
+                futs = [ex.submit(core.run_config, (c, mk, cat, M, N)) for c in cfgs]
+                for f in as_completed(futs, timeout=600):
+                    if self.stop:
+                        for g in futs: g.cancel()
+                        return
+                    self._emit(f.result(), len(cfgs))
+        except Exception:                                      # fall back to this thread if processes are not available
+            try:
+                for c in cfgs:
+                    if self.stop: return
+                    if c["id"] not in self.done: self._emit(core.run_config((c, mk, cat, M, N)), len(cfgs))
+            except Exception as e:
+                self.failed.emit(f"{type(e).__name__}: {e}"); return
         self.finished_ok.emit()
 
 
@@ -334,7 +347,7 @@ class Main(QMainWindow):
         self.runb.setEnabled(False); self.stopb.setEnabled(True)
         self.job = SMCJob(list(self.cfgs.values()), self.mk, cat, M, self.N, self.workers)
         self.job.row.connect(self._row); self.job.progress.connect(lambda i, n: self.bar.setValue(int(100 * i / n)))
-        self.job.finished_ok.connect(self._done); self.job.start()
+        self.job.finished_ok.connect(self._done); self.job.failed.connect(self._failed); self.job.start()
 
     def _stop(self):
         if self.job and self.job.isRunning():
@@ -352,6 +365,9 @@ class Main(QMainWindow):
             self.stat.setText(f"완료. 충족 {len(ok)}개. 가장 가벼운 충족 조합: {mo} · {pr} · {ba} ({c['takeoff_g'] / 1000:.2f} kg).")
         else:
             self.stat.setText("완료. 충족하는 조합이 없습니다.")
+
+    def _failed(self, msg):
+        self.runb.setEnabled(True); self.stopb.setEnabled(False); self.stat.setText("계산 오류: " + msg)
 
     def _order(self):
         return sorted(self.rows, key=lambda c: (-self.rows[c][0]["spec"], self.cfgs[c]["takeoff_g"]))
@@ -461,14 +477,19 @@ def main():
     icon = os.path.join(core.ROOT, "desktop", "icon.png")
     if os.path.exists(icon): app.setWindowIcon(QIcon(icon))
     w = Main(); w.resize(1360, 860); w.show()
-    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":        # headless check used after a build: quick run in worker processes
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":        # headless check used after a build: quick run, 4 min limit
         from PySide6.QtCore import QTimer
         out = sys.argv[2] if len(sys.argv) > 2 else "selftest.png"
+        def finish(ok):
+            with open(os.path.splitext(out)[0] + ".txt", "w", encoding="utf-8") as fh: fh.write(("OK " if ok else "FAIL ") + w.stat.text())
+            w.grab().save(out); app.exit(0 if ok else 1)
         def wait():
-            if w.runb.isEnabled() and w.rows:
-                w.table.selectRow(0); QTimer.singleShot(6000, lambda: (w.grab().save(out), sys.stdout and print("selftest:", w.stat.text(), flush=True), app.quit()))
+            if w.runb.isEnabled():
+                if w.rows: w.table.selectRow(0); QTimer.singleShot(6000, lambda: finish(True))
+                else: finish(False)
             else: QTimer.singleShot(500, wait)
         QTimer.singleShot(200, lambda: (w.prec.setCurrentIndex(0), w._run(), QTimer.singleShot(500, wait)))
+        QTimer.singleShot(240000, lambda: finish(False))
     sys.exit(app.exec())
 
 
