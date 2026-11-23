@@ -41,7 +41,7 @@
   pip install -r desktop/requirements.txt
   python desktop/app.py
   ```
-- **직접 빌드**: `pyinstaller --noconfirm desktop/app.spec` (저장소 최상위에서). 자세한 내용은 [desktop/README.md](desktop/README.md)를 보세요.
+- **직접 빌드**: `pyinstaller --noconfirm desktop/app.spec` (저장소 최상위에서). 자세한 내용은 [desktop/README.md](desktop/README.md)에 기재되어 있습니다.
 
 ### 폴더 구성
 
